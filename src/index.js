@@ -17,6 +17,8 @@ import { slider } from './interactions/slider';
 import { load } from './interactions/load';
 import { tabs } from './interactions/tabs';
 import { accordion } from './interactions/accordion';
+import { stickyNav } from './interactions/sticky-nav';
+import { scrollProgress } from './interactions/scroll-progress';
 
 document.addEventListener('DOMContentLoaded', function () {
   // Comment out for production
@@ -88,6 +90,8 @@ document.addEventListener('DOMContentLoaded', function () {
       }
     );
     //other interactions
+    stickyNav();
+    scrollProgress();
     accordion();
     marquee();
     hoverActive();

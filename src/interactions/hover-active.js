@@ -1,4 +1,4 @@
-import { attr, checkRunProp, checkContainer } from '../utilities';
+import { attr, checkRunProp, checkContainer, checkSiteAndPageRun } from '../utilities';
 
 export const hoverActive = function () {
   //animation ID
@@ -12,6 +12,10 @@ export const hoverActive = function () {
   const OPTION_ACTIVE_CLASS = 'data-ix-hoveractive-class';
   const OPTION_KEEP_ACTIVE = 'data-ix-hoveractive-keep-active';
   const ACTIVE_CLASS = 'is-active';
+
+  //check if page run or site run settings are false and exit if so
+  let siteOrPageCancel = checkSiteAndPageRun(ANIMATION_ID);
+  if (!siteOrPageCancel) return;
 
   const hoverActiveList = function (listElement) {
     const children = [...listElement.querySelectorAll(TRIGGER)];
@@ -67,7 +71,7 @@ export const hoverActive = function () {
   //select all the wrap elements
   const wraps = [...document.querySelectorAll(WRAP)];
   //if wraps exist run on each wrap, otherwise run on the body
-  if (wraps.length >= 0) {
+  if (wraps.length > 0) {
     wraps.forEach((wrap) => {
       //check if the run prop is set to true
       let runProp = checkRunProp(wrap, ANIMATION_ID);
