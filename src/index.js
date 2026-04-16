@@ -8,6 +8,7 @@ import {
 } from './utilities';
 import { initLenis } from './interactions/lenis';
 import { scrollIn } from './interactions/scroll-in';
+import { activate } from './interactions/activate';
 import { videoPlyr } from './interactions/video-plyr';
 import { scrolling } from './interactions/scrolling';
 import { countUp } from './interactions/count-up';
@@ -91,6 +92,7 @@ document.addEventListener('DOMContentLoaded', function () {
     );
     //other interactions
     stickyNav();
+    activate();
     scrollProgress();
     accordion();
     marquee();
