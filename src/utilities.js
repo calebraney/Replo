@@ -24,6 +24,32 @@ export const startScroll = function (lenis) {
   }
 };
 
+// ============================================================================
+// getAttrConfig: Batch Attribute Reader
+// ============================================================================
+//
+// HOW IT WORKS:
+// Most interactions follow the same pattern — read 5-15 data attributes from
+// an element and fall back to defaults. This utility does that in one call.
+//
+// It takes three arguments:
+//   1. element  — the DOM element to read attributes from
+//   2. prefix   — the interaction name (e.g. 'scrolling', 'marquee', 'load')
+//   3. defaults — an object where keys are the attribute suffix and values
+//                  are the default values (the types of the defaults drive
+//                  the type coercion via the existing `attr` function)
+//
+// ============================================================================
+export const getAttrConfig = function (element, prefix, defaults) {
+  const config = {};
+  for (const [key, defaultVal] of Object.entries(defaults)) {
+    const kebabKey = key.replace(/([A-Z])/g, '-$1').toLowerCase();
+    const attrName = `data-ix-${prefix}-${kebabKey}`;
+    config[key] = attr(defaultVal, element.getAttribute(attrName));
+  }
+  return config;
+};
+
 // attribute value checker
 export const attr = function (defaultVal, attrVal) {
   //get the type of the default
@@ -56,31 +82,81 @@ export const runSplit = function (text, types = 'lines, words') {
 };
 
 export const checkContainer = function (containerChild, breakpoint, callback, additionalParams) {
-  let containerQuery = breakpoint;
-  //for breakpoint keywords use global breakpoint values.
-  if (breakpoint === 'medium') {
-    containerQuery = '(width < 50em)';
-  } else if (breakpoint === 'small') {
-    containerQuery = '(width < 35em)';
-  } else if (breakpoint === 'xsmall') {
-    containerQuery = '(width < 20em)';
-  }
-  //if no container query is set run the ballback with a match of true.
-  if (containerQuery === 'none') {
+  // No breakpoint — run immediately with match=false (no restriction)
+  if (breakpoint === 'none') {
     callback(false, additionalParams);
-  } else {
-    //make a container query and run the callback function.
-    containerChild.observeContainer(containerQuery, (match) => {
-      callback(match, additionalParams);
-
-      // //Breakpoint tracking
-      // if (match) {
-      //   console.log(match, containerChild);
-      // } else {
-      //   console.log(match, containerChild);
-      // }
-    });
+    return;
   }
+
+  // touch/pointer keywords — use matchMedia, not a container/resize observer
+  if (breakpoint === 'touch') {
+    const mq = window.matchMedia('(pointer: coarse)');
+    callback(mq.matches, additionalParams);
+    mq.addEventListener('change', (e) => callback(e.matches, additionalParams));
+    return;
+  }
+  if (breakpoint === 'pointer') {
+    const mq = window.matchMedia('(pointer: fine)');
+    callback(mq.matches, additionalParams);
+    mq.addEventListener('change', (e) => callback(e.matches, additionalParams));
+    return;
+  }
+
+  // Map size keywords to { em threshold, gte direction }
+  // match=true → interaction disabled; gte=false → disabled below threshold, gte=true → disabled above
+  const KEYWORD_MAP = {
+    xsmall: { em: 20, gte: false },
+    small: { em: 35, gte: false },
+    medium: { em: 50, gte: false },
+    'large-and-up': { em: 50, gte: true },
+    'medium-and-up': { em: 35, gte: true },
+    'small-and-up': { em: 20, gte: true },
+  };
+
+  let thresholdEm, gte;
+  if (KEYWORD_MAP[breakpoint]) {
+    ({ em: thresholdEm, gte } = KEYWORD_MAP[breakpoint]);
+  } else {
+    // Parse custom strings like "(width < 40em)" or "(width >= 40em)"
+    const m = breakpoint.match(/(>=?|<=?)\s*([\d.]+)em/i);
+    if (m) {
+      gte = m[1].startsWith('>');
+      thresholdEm = parseFloat(m[2]);
+    }
+  }
+
+  // Unknown breakpoint value — run without restriction
+  if (thresholdEm === undefined) {
+    callback(false, additionalParams);
+    return;
+  }
+
+  // Walk up to the nearest ancestor with container-type set
+  let container = containerChild.parentElement;
+  while (container) {
+    if (getComputedStyle(container).containerType !== 'normal') break;
+    container = container.parentElement;
+  }
+  // No container ancestor found — run without restriction
+  if (!container) {
+    callback(false, additionalParams);
+    return;
+  }
+
+  let lastMatch = null;
+
+  const observer = new ResizeObserver((entries) => {
+    const width = entries[0].contentRect.width;
+    const fontSize = parseFloat(getComputedStyle(container).fontSize);
+    const match = gte ? width >= thresholdEm * fontSize : width < thresholdEm * fontSize;
+    // Only fire callback when crossing the threshold, not on every resize tick
+    if (match !== lastMatch) {
+      lastMatch = match;
+      callback(match, additionalParams);
+    }
+  });
+
+  observer.observe(container);
 };
 
 //check for attributes to stop animation on specific breakpoints
@@ -96,38 +172,6 @@ export const checkRunProp = function (item, animationID) {
   const run = attr(true, item.getAttribute(RUN));
   if (run === false) return false;
   // if no conditions match
-  return true;
-};
-
-//check for attributes to stop animation on specific breakpoints
-export const checkSiteAndPageRun = function (animationID) {
-  //exit if items aren't found
-  if (!animationID) {
-    console.error(`No animationID provided to checkSiteAndPageRun`);
-    return;
-  }
-  //Check if page run is set to false, if so return false to stop interaction
-  const pageRunEl = document.querySelector(`[data-ix-${animationID}-page-run]`);
-  const pageRun = attr(true, pageRunEl?.getAttribute(`data-ix-${animationID}-page-run`));
-
-  //Check if page run is set to false, if so return false to stop interaction
-  const siteRunEl = document.querySelector(`[data-ix-${animationID}-site-run]`);
-  const siteRun = attr(true, siteRunEl?.getAttribute(`data-ix-${animationID}-site-run`));
-
-  if (pageRun === false || siteRun === false) {
-    document.querySelector('body').setAttribute(`data-ix-${animationID}-site-run`, 'false');
-    return false;
-  }
-
-  //Alternate Version that checks CSS variables instead of data attributes
-
-  // // Then check site-level CSS variable
-  // const siteRunVar = window
-  //   .getComputedStyle(document.documentElement)
-  //   .getPropertyValue(`--interactions--${animationID}-run`);
-  // const siteRun = attr(true, siteRunVar);
-  // if (siteRun === false) return false;
-  //If neither are set to false, return true to allow interaction to run
   return true;
 };
 
@@ -257,57 +301,6 @@ export const updaterFooterYear = function () {
 };
 
 // ============================================================================
-// 3.2 — getAttrConfig: Batch Attribute Reader
-// ============================================================================
-//
-// HOW IT WORKS:
-// Most interactions follow the same pattern — read 5-15 data attributes from
-// an element and fall back to defaults. This utility does that in one call.
-//
-// It takes three arguments:
-//   1. element  — the DOM element to read attributes from
-//   2. prefix   — the interaction name (e.g. 'scrolling', 'marquee', 'load')
-//   3. defaults — an object where keys are the attribute suffix and values
-//                  are the default values (the types of the defaults drive
-//                  the type coercion via the existing `attr` function)
-//
-// For each key in `defaults`, it constructs the full attribute name using:
-//     data-ix-{prefix}-{key}
-//
-// Then it reads the attribute and passes it through `attr()` for type coercion.
-//
-// EXAMPLE — before:
-//   let scrub = attr(0.5, wrap.getAttribute('data-ix-scrolling-scrub'));
-//   let start = attr('top bottom', wrap.getAttribute('data-ix-scrolling-start'));
-//   let end   = attr('bottom top', wrap.getAttribute('data-ix-scrolling-end'));
-//   let ease  = attr('none', wrap.getAttribute('data-ix-scrolling-ease'));
-//
-// EXAMPLE — after:
-//   const config = getAttrConfig(wrap, 'scrolling', {
-//     scrub: 0.5,
-//     start: 'top bottom',
-//     end: 'bottom top',
-//     ease: 'none',
-//   });
-//   // config.scrub, config.start, config.end, config.ease are all typed correctly
-//
-// The key names in `defaults` map directly to the attribute suffix. A key of
-// 'start' looks for 'data-ix-{prefix}-start', 'toggle-actions' looks for
-// 'data-ix-{prefix}-toggle-actions', etc.
-//
-// This keeps each interaction's configuration block to 3-5 lines instead of
-// 10-20, and makes it obvious at a glance what the defaults are.
-// ============================================================================
-export const getAttrConfig = function (element, prefix, defaults) {
-  const config = {};
-  for (const [key, defaultVal] of Object.entries(defaults)) {
-    const attrName = `data-ix-${prefix}-${key}`;
-    config[key] = attr(defaultVal, element.getAttribute(attrName));
-  }
-  return config;
-};
-
-// ============================================================================
 // 3.3 — buildFromToVars: Animated Property Builder
 // ============================================================================
 //
@@ -420,6 +413,75 @@ export const flattenDisplayContents = function (slot) {
     slot.removeChild(child);
     child = slot.firstElementChild;
   }
+};
+
+// ============================================================================
+// getIxConfig: Site-Level Animation Config Reader
+// ============================================================================
+//
+// Reads window.ixConfig[interactionID] set in a site's <head> script and
+// merges it with the interaction's built-in defaults.
+//
+// This allows per-site customisation of which animation type is used for each
+// element-type keyword (heading, item, line, etc.) without touching library code.
+//
+// Usage in a site's <head> (no defer/async so it runs before the main script):
+//   <script>
+//   window.ixConfig = {
+//     scrollin: { heading: 'fade-lines', item: 'slide-up' },
+//     load: false,          // disables entire load interaction
+//   };
+//   </script>
+//
+// Returns:
+//   - The defaults object (unchanged) if window.ixConfig is not set.
+//   - false if window.ixConfig[interactionID] === false (interaction disabled).
+//   - A merged object of defaults + overrides otherwise.
+//     Individual keys set to false in the override pass through, allowing
+//     per-type disabling (e.g. scrollin: { line: false }).
+// ============================================================================
+export const getIxConfig = function (interactionID, defaults) {
+  //exit if items aren't found
+  if (!interactionID) {
+    console.error(`No interactionID provided to getIxConfig`);
+    return;
+  }
+  //Check if page run is set to false, if so return false to stop interaction
+  const pageRunEl = document.querySelector(`[data-ix-${interactionID}-page-run]`);
+  const pageRun = attr(true, pageRunEl?.getAttribute(`data-ix-${interactionID}-page-run`));
+
+  if (pageRun === false) {
+    document.querySelector('body').setAttribute(`data-ix-${interactionID}-page-run`, 'false');
+    return false;
+  }
+
+  // No site-level config set — use built-in defaults as-is
+  if (typeof window.ixConfig === 'undefined') return defaults;
+  const siteConfig = window.ixConfig[interactionID];
+  // Interaction disabled entirely
+  if (siteConfig === false) return false;
+  // No override for this interaction — use defaults
+  if (!siteConfig || typeof siteConfig !== 'object') return defaults;
+  // Merge: defaults provide the base, site config overrides specific keys
+  return Object.assign({}, defaults, siteConfig);
+};
+
+// ============================================================================
+// resolveRichTextTarget: Rich Text Element Resolver
+// ============================================================================
+//
+// SplitText must target the actual text element, not the Webflow rich-text
+// wrapper div (.w-richtext). This function returns the first child of a
+// rich-text wrapper, or the element itself if it is not a rich-text wrapper.
+//
+// Only used inside split-text animation handlers — plain element animations
+// should animate the rich-text element directly.
+// ============================================================================
+export const resolveRichTextTarget = function (element) {
+  if (element && element.classList.contains('w-richtext')) {
+    return element.firstChild;
+  }
+  return element;
 };
 
 // removeCMSList:
